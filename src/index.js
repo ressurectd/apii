@@ -20,7 +20,7 @@ const SOCIALS = [
   { name: "spotify", url: "https://open.spotify.com/user/yv4if8jl1tqqh05i8an54k9th" },
 ];
 
-// const LASTFM_API_KEY = "well this was useful while we were allowd free api keys";
+const LASTFM_API_KEY = "123456789010293848576";
 
 export default {
   async fetch(request, env, ctx) {
