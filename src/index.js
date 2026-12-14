@@ -20,7 +20,7 @@ const SOCIALS = [
   { name: "spotify", url: "https://open.spotify.com/user/yv4if8jl1tqqh05i8an54k9th" },
 ];
 
-const LASTFM_API_KEY = "b2fd6b9b255b713fb9823aadd3d3955b";
+// const LASTFM_API_KEY = "well this was useful while we were allowd free api keys";
 
 export default {
   async fetch(request, env, ctx) {
@@ -589,7 +589,7 @@ function songsPage(model) {
   const diag = model.error ? "\n<!-- songs:" + (model.reason || "error") + " -->" : "";
 
   const body = model.error
-    ? '<div class="dash dash-error"><p class="err">last.fm is unavailable right now. refresh in a moment.</p></div>'
+    ? '<div class="dash dash-error"><p class="err">last.fm is being annoying and forcing us to pay for api keys now</p></div>'
     : '<main class="dash">' +
       '<header class="top">' + topInner(model) + "</header>" +
       '<section class="col col-artists"><h2>artists</h2>' + barChart(model.artists) + "</section>" +
