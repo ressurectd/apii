@@ -2,25 +2,21 @@
  *  One Worker, three hostnames.
  *    apii.uk          -> static globe page
  *    socials.apii.uk  -> static links page
- *    songs.apii.uk    -> server-rendered Last.fm listening page
+ *    songs.apii.uk    -> server-rendered Libre.fm listening page
  *
  *  Static assets (fonts, css, globe, html) are served from the ASSETS
- *  binding. The songs page is rendered here from the Last.fm API using
- *  LASTFM_API_KEY (from .dev.vars locally / a secret in production).
+ *  binding. The songs page is rendered here from Libre.fm's public API.
  * ------------------------------------------------------------------ */
 
-const LASTFM_USER = "be_m";
-const API = "https://ws.audioscrobbler.com/2.0/";
-const PROFILE_URL = "https://www.last.fm/user/be_m";
-const IMG_PLACEHOLDER = "2a96cbd8b46e442fc41c2b86b821562f"; // Last.fm "no art" star
+const LIBRE_USER = "apii";
+const API = "https://libre.fm/2.0/";
+const PROFILE_URL = "https://libre.fm/user/apii";
 
 const SOCIALS = [
   { name: "discord", url: "https://discord.com/users/1562529389906886719" },
   { name: "github", url: "https://github.com/ressurectd" },
   { name: "spotify", url: "https://open.spotify.com/user/yv4if8jl1tqqh05i8an54k9th" },
 ];
-
-const LASTFM_API_KEY = "123456789010293848576";
 
 export default {
   async fetch(request, env, ctx) {
@@ -71,14 +67,13 @@ function resolveSite(url, env) {
 }
 
 /* ------------------------------------------------------------------ *
- *  Last.fm
+ *  Libre.fm
  * ------------------------------------------------------------------ */
 
-function endpoint(method, key, extra) {
+function endpoint(method, extra) {
   const p = new URLSearchParams({
     method,
-    user: LASTFM_USER,
-    api_key: key,
+    user: LIBRE_USER,
     format: "json",
   });
   if (extra) for (const k in extra) p.set(k, extra[k]);
@@ -86,7 +81,7 @@ function endpoint(method, key, extra) {
 }
 
 // Fetch + parse JSON with an edge-cache layer (best effort). ttl in seconds.
-async function fetchLastfm(url, ttl, ctx) {
+async function fetchLibre(url, ttl, ctx) {
   let cache = null;
   let cacheKey = null;
   try {
@@ -107,7 +102,7 @@ async function fetchLastfm(url, ttl, ctx) {
         headers: { "User-Agent": "apii.uk (+https://apii.uk)" },
         cf: { cacheTtl: ttl, cacheEverything: true },
       });
-      if (!res.ok) throw new Error("lastfm http " + res.status);
+      if (!res.ok) throw new Error("libre.fm http " + res.status);
       body = await res.text();
       break;
     } catch (e) {
@@ -115,10 +110,15 @@ async function fetchLastfm(url, ttl, ctx) {
       if (attempt === 0) await new Promise((r) => setTimeout(r, 250));
     }
   }
-  if (body == null) throw lastErr || new Error("lastfm fetch failed");
+  if (body == null) throw lastErr || new Error("libre.fm fetch failed");
 
   const data = JSON.parse(body);
-  if (data && data.error) throw new Error("lastfm " + data.error);
+  if (data && data.error) {
+    const detail = typeof data.error === "object" ? data.error : data;
+    const error = new Error("libre.fm " + (detail.message || detail["#text"] || data.error));
+    error.code = String(detail.code || data.error);
+    throw error;
+  }
 
   if (cache && cacheKey) {
     const stored = new Response(body, {
@@ -134,19 +134,28 @@ async function fetchLastfm(url, ttl, ctx) {
   return data;
 }
 
-async function renderSongs(ctx) {
-  const key = LASTFM_API_KEY;
+// Libre.fm reports an empty listening history as error 7.
+async function fetchRecent(limit, ttl, ctx) {
+  try {
+    return await fetchLibre(endpoint("user.getRecentTracks", { limit: String(limit) }), ttl, ctx);
+  } catch (error) {
+    if (error.code === "7" && error.message.includes("Invalid resource specified")) {
+      return { recenttracks: { track: [] } };
+    }
+    throw error;
+  }
+}
 
+async function renderSongs(ctx) {
   const RECENT_TTL = 60; // now-playing + recent
   const INFO_TTL = 60; // scrobble total
   const RANK_TTL = 3600; // all-time rankings change slowly
 
-  const [recent, info, artists, tracks, albums] = await Promise.allSettled([
-    fetchLastfm(endpoint("user.getRecentTracks", key, { limit: "5" }), RECENT_TTL, ctx),
-    fetchLastfm(endpoint("user.getInfo", key), INFO_TTL, ctx),
-    fetchLastfm(endpoint("user.getTopArtists", key, { limit: "5" }), RANK_TTL, ctx),
-    fetchLastfm(endpoint("user.getTopTracks", key, { limit: "5" }), RANK_TTL, ctx),
-    fetchLastfm(endpoint("user.getTopAlbums", key, { limit: "5" }), RANK_TTL, ctx),
+  const [recent, info, artists, tracks] = await Promise.allSettled([
+    fetchRecent(200, RECENT_TTL, ctx),
+    fetchLibre(endpoint("user.getInfo"), INFO_TTL, ctx),
+    fetchLibre(endpoint("user.getTopArtists", { limit: "5" }), RANK_TTL, ctx),
+    fetchLibre(endpoint("user.getTopTracks", { limit: "5" }), RANK_TTL, ctx),
   ]);
 
   const model = {
@@ -154,7 +163,7 @@ async function renderSongs(ctx) {
     scrobbles: parseScrobbles(val(info)),
     artists: parseTop(val(artists), "artist", "topartists"),
     tracks: parseTop(val(tracks), "track", "toptracks"),
-    albums: parseTop(val(albums), "album", "topalbums"),
+    albums: parseRecentAlbums(val(recent)),
   };
 
   // Only declare the whole page "unavailable" when nothing at all loaded —
@@ -167,13 +176,11 @@ async function renderSongs(ctx) {
     !model.albums.length;
 
   if (model.error) {
-    // key is present but every call failed — note the first reason (invisible)
-    const first = [recent, info, artists, tracks, albums].find(
+    // Note the first failure reason in the page source for diagnosis.
+    const first = [recent, info, artists, tracks].find(
       (s) => s.status === "rejected"
     );
     model.reason = "api-" + (first && first.reason ? String(first.reason.message || first.reason) : "fail");
-  } else {
-    await attachGenres(model, ctx);
   }
 
   return htmlResponse(songsPage(model), 200);
@@ -184,27 +191,18 @@ async function renderSongs(ctx) {
    that's identical to the server-rendered page. */
 async function liveNow(ctx) {
   const [recent, info] = await Promise.allSettled([
-    fetchLastfm(endpoint("user.getRecentTracks", LASTFM_API_KEY, { limit: "5" }), 30, ctx),
-    fetchLastfm(endpoint("user.getInfo", LASTFM_API_KEY), 30, ctx),
+    fetchRecent(5, 30, ctx),
+    fetchLibre(endpoint("user.getInfo"), 30, ctx),
   ]);
+
+  if (recent.status === "rejected" || info.status === "rejected") {
+    return new Response(null, { status: 503 });
+  }
 
   const model = {
     listening: parseRecent(val(recent)),
     scrobbles: parseScrobbles(val(info)),
   };
-
-  // genre for the current artist only (cached ~a day)
-  const cur = model.listening && model.listening.current;
-  if (cur && cur.artist) {
-    try {
-      const d = await fetchLastfm(
-        endpoint("artist.getTopTags", LASTFM_API_KEY, { artist: cur.artist, autocorrect: "1" }),
-        86400,
-        ctx
-      );
-      cur.genre = pickGenre(d && d.toptags && d.toptags.tag);
-    } catch (_) { /* no genre */ }
-  }
 
   const payload = JSON.stringify({
     top: topInner(model),
@@ -217,54 +215,6 @@ async function liveNow(ctx) {
       "Cache-Control": "public, max-age=0, s-maxage=20",
     },
   });
-}
-
-/* Genre comes from Last.fm tags, which hang off artists. Fetch the top tag
-   once per unique artist (cached ~a day) and reuse it for that artist's
-   tracks and albums. Best-effort: a missing tag just omits the genre. */
-const TAG_JUNK = /seen live|favou?rite|owned|i own|spotify|listeners|wishlist|check out|vocalist/i;
-
-function pickGenre(tags) {
-  for (const t of asArray(tags)) {
-    const n = text(t && t.name);
-    if (n && !TAG_JUNK.test(n)) return n.toLowerCase();
-  }
-  return "";
-}
-
-async function attachGenres(model, ctx) {
-  const names = [];
-  const cur = model.listening && model.listening.current;
-  if (cur) names.push(cur.artist);
-  model.artists.forEach((a) => names.push(a.name));
-  model.tracks.forEach((t) => names.push(t.artist));
-  model.albums.forEach((a) => names.push(a.artist));
-
-  const uniq = [...new Set(names.map(text).filter(Boolean))];
-  if (!uniq.length) return;
-
-  const res = await Promise.allSettled(
-    uniq.map((n) =>
-      fetchLastfm(
-        endpoint("artist.getTopTags", LASTFM_API_KEY, { artist: n, autocorrect: "1" }),
-        86400,
-        ctx
-      )
-    )
-  );
-  const map = new Map();
-  res.forEach((r, i) => {
-    if (r.status === "fulfilled") {
-      const g = pickGenre(r.value && r.value.toptags && r.value.toptags.tag);
-      if (g) map.set(uniq[i], g);
-    }
-  });
-
-  const g = (n) => map.get(text(n)) || "";
-  if (cur) cur.genre = g(cur.artist);
-  model.artists.forEach((a) => (a.genre = g(a.name)));
-  model.tracks.forEach((t) => (t.genre = g(t.artist)));
-  model.albums.forEach((a) => (a.genre = g(a.artist)));
 }
 
 /* ------------------------------------------------------------------ *
@@ -304,11 +254,7 @@ function rssResponse(ch, items, ttl) {
 async function songsFeed(ctx) {
   let tracks = [];
   try {
-    const data = await fetchLastfm(
-      endpoint("user.getRecentTracks", LASTFM_API_KEY, { limit: "25" }),
-      60,
-      ctx
-    );
+    const data = await fetchRecent(25, 60, ctx);
     tracks = asArray(data && data.recenttracks && data.recenttracks.track).map((t) => ({
       name: text(t.name),
       artist: text(t.artist && (t.artist["#text"] || t.artist.name)),
@@ -332,9 +278,9 @@ async function songsFeed(ctx) {
 
   return rssResponse(
     {
-      title: LASTFM_USER + " — recent scrobbles",
+      title: LIBRE_USER + " — recent scrobbles",
       link: "https://songs.apii.uk",
-      description: "What " + LASTFM_USER + " has been listening to, via Last.fm.",
+      description: "What " + LIBRE_USER + " has been listening to, via Libre.fm.",
     },
     items,
     60
@@ -372,20 +318,20 @@ function val(settled) {
   return settled && settled.status === "fulfilled" ? settled.value : null;
 }
 
-/* ---- parsing (Last.fm shapes are inconsistent: objects vs arrays) --- */
+/* ---- parsing (API shapes are inconsistent: objects vs arrays) --- */
 function asArray(x) {
   if (!x) return [];
   return Array.isArray(x) ? x : [x];
 }
 
-// Largest usable image from a Last.fm image[] (ignores the "no art" star).
+// Largest usable image from an image[].
 function pickImage(images) {
   let best = "";
   for (const im of asArray(images)) {
     const u = im && text(im["#text"]);
     if (u) best = u; // array runs small -> extralarge, so keep the last
   }
-  return best && best.indexOf(IMG_PLACEHOLDER) === -1 ? best : "";
+  return best;
 }
 
 function parseRecent(data) {
@@ -411,6 +357,7 @@ function parseRecent(data) {
 
 function parseScrobbles(data) {
   const n = data && data.user && data.user.playcount;
+  if (n === "") return 0;
   const num = n != null ? parseInt(n, 10) : NaN;
   return Number.isFinite(num) ? num : null;
 }
@@ -426,6 +373,26 @@ function parseTop(data, itemKey, rootKey) {
       count: parseInt(it.playcount, 10) || 0,
     }))
     .filter((it) => it.name);
+}
+
+// Libre.fm has no top albums method. Count albums in the latest 200 scrobbles.
+function parseRecentAlbums(data) {
+  const albums = new Map();
+  for (const track of asArray(data && data.recenttracks && data.recenttracks.track)) {
+    if (track["@attr"] && track["@attr"].nowplaying === "true") continue;
+    const name = text(track.album && (track.album["#text"] || track.album.name));
+    const artist = text(track.artist && (track.artist["#text"] || track.artist.name));
+    if (!name || !artist) continue;
+    const key = artist + "\0" + name;
+    const existing = albums.get(key);
+    if (existing) {
+      existing.count++;
+    } else {
+      const url = text(track.url).match(/^https:\/\/libre\.fm\/artist\/[^/]+\/album\/[^/]+/);
+      albums.set(key, { name, artist, count: 1, url: url ? url[0] : "" });
+    }
+  }
+  return [...albums.values()].sort((a, b) => b.count - a.count).slice(0, 5);
 }
 
 /* ------------------------------------------------------------------ *
@@ -445,7 +412,7 @@ function fmt(n) {
   return n == null ? "" : n.toLocaleString("en-GB");
 }
 
-// Wrap text in a Last.fm link when a url is present, else a plain span.
+// Wrap text in a Libre.fm link when a url is present, else a plain span.
 function link(url, inner, cls) {
   const c = cls ? ' class="' + cls + '"' : "";
   return url
@@ -472,7 +439,7 @@ function coverImg(listening) {
 
 function nowBlock(listening) {
   if (!listening || !listening.current) {
-    return '<p class="err">nothing to show.</p>';
+    return '<p class="err">nothing to show yet.</p>';
   }
   const c = listening.current;
   const eq = '<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>';
@@ -571,7 +538,7 @@ function topInner(model) {
   const links =
     '<span class="links">' +
     '<a class="profile" href="' + PROFILE_URL + '" rel="me noopener">' +
-    LASTFM_USER + " on last.fm</a>" +
+    LIBRE_USER + " on libre.fm</a>" +
     '<a class="profile feed" href="/rss">rss</a>' +
     "</span>";
   return (
@@ -589,12 +556,12 @@ function songsPage(model) {
   const diag = model.error ? "\n<!-- songs:" + (model.reason || "error") + " -->" : "";
 
   const body = model.error
-    ? '<div class="dash dash-error"><p class="err">last.fm is being annoying and forcing us to pay for api keys now</p></div>'
+    ? '<div class="dash dash-error"><p class="err">listening data is unavailable right now.</p></div>'
     : '<main class="dash">' +
       '<header class="top">' + topInner(model) + "</header>" +
       '<section class="col col-artists"><h2>artists</h2>' + barChart(model.artists) + "</section>" +
       '<section class="col col-tracks"><h2>tracks</h2>' + rankList(model.tracks, true) + "</section>" +
-      '<section class="col col-albums"><h2>albums</h2>' + rankList(model.albums, true) + "</section>" +
+      '<section class="col col-albums"><h2>recent albums</h2>' + rankList(model.albums, true) + "</section>" +
       '<footer class="bottom">' +
       '<section class="prev">' + prevInner(model) + "</section>" +
       '<a class="back" href="https://apii.uk" aria-label="home"><span class="mark">api.i</span></a>' +
@@ -609,7 +576,7 @@ function songsPage(model) {
     "<title>songs — apii</title>" +
     '<meta name="description" content="what i\'m listening to">' +
     '<meta name="color-scheme" content="dark">' +
-    '<link rel="alternate" type="application/rss+xml" title="' + LASTFM_USER + ' — recent scrobbles" href="/rss">' +
+    '<link rel="alternate" type="application/rss+xml" title="' + LIBRE_USER + ' — recent scrobbles" href="/rss">' +
     '<link rel="preload" href="/fonts/redaction-35-400.woff2" as="font" type="font/woff2" crossorigin>' +
     '<link rel="stylesheet" href="/assets/style.css">' +
     "</head><body class=\"songs\">" +

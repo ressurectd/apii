@@ -6,7 +6,6 @@
   "scripts": {
     "dev": "wrangler dev --var DEV:true",
     "deploy": "wrangler deploy",
-    "secret": "wrangler secret put LASTFM_API_KEY",
     "tail": "wrangler tail"
   },
   "devDependencies": {

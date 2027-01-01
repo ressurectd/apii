@@ -15,7 +15,7 @@
   var lastTop = null;
   var lastPrev = null;
 
-  var INTERVAL = 20000; // 20s — Last.fm is edge-cached, so this is cheap
+  var INTERVAL = 20000; // 20s — recent listens are edge-cached
   var timer = null;
 
   // location.search keeps the dev-only ?site=songs preview working; in

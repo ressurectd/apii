@@ -27,7 +27,3 @@ custom_domain = true
 
 [observability]
 enabled = true
-
-# LASTFM_API_KEY is provided via:
-#   - local:      .dev.vars  (gitignored)
-#   - production: npx wrangler secret put LASTFM_API_KEY
