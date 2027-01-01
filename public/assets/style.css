@@ -115,27 +115,27 @@ a {
   z-index: 1;
   grid-row: 1;
   align-self: center;
-  justify-self: center;
+  justify-self: start;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 0.9rem;
-  text-align: center;
+  align-items: flex-start;
+  gap: 1.25rem;
+  margin-left: clamp(1.5rem, 19vw, 18rem);
+  margin-top: -3vh;
+  text-align: left;
 }
-
 .home nav a {
   font-size: clamp(1.9rem, 1.3rem + 2.6vw, 3rem);
-  letter-spacing: 0.06em;
+  letter-spacing: 0.015em;
   line-height: 1.1;
   color: var(--ink);
   opacity: 0.92;
-  transition: opacity 320ms ease, letter-spacing 320ms ease, color 320ms ease;
+  transition: opacity 220ms ease, color 220ms ease;
 }
 .home nav a:hover,
 .home nav a:focus-visible {
   opacity: 1;
   color: var(--ink-bright);
-  letter-spacing: 0.1em;
 }
 .home nav a:focus-visible {
   outline: 1px solid var(--rule);
@@ -146,8 +146,9 @@ a {
   position: relative;
   z-index: 1;
   grid-row: 2;
-  justify-self: center;
+  justify-self: end;
   font-size: 2rem;
+  margin-right: clamp(1.5rem, 5vw, 4rem);
   padding-bottom: clamp(1.4rem, 4vh, 2.8rem);
   opacity: 0.6;
 }
@@ -175,21 +176,20 @@ a {
 .stack {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 1rem;
-  text-align: center;
+  align-items: flex-start;
+  gap: 0.9rem;
+  text-align: left;
 }
 .stack a {
   font-size: clamp(1.6rem, 1.2rem + 1.8vw, 2.4rem);
-  letter-spacing: 0.05em;
+  letter-spacing: 0.015em;
   opacity: 0.9;
-  transition: opacity 320ms ease, letter-spacing 320ms ease, color 320ms ease;
+  transition: opacity 220ms ease, color 220ms ease;
 }
 .stack a:hover,
 .stack a:focus-visible {
   opacity: 1;
   color: var(--ink-bright);
-  letter-spacing: 0.09em;
 }
 .stack a:focus-visible {
   outline: 1px solid var(--rule);
@@ -201,6 +201,7 @@ a {
   margin-top: 3.5rem;
   text-align: center;
 }
+.sheet .foot { text-align: left; }
 .foot .mark {
   font-size: 1.6rem;
   opacity: 0.5;
@@ -221,7 +222,7 @@ a.foot:hover .mark,
   height: 100vh;
   height: 100svh;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1fr 1.2fr 0.95fr;
   grid-template-rows: auto 1fr auto;
   grid-template-areas:
     "top     top     top"
@@ -301,6 +302,8 @@ a.foot:hover .mark,
   min-height: 0;
   align-self: center;
 }
+.col-artists { margin-top: -1.4rem; }
+.col-albums { margin-top: 1.7rem; }
 
 /* bottom band: previous ............ api.i home */
 .bottom {
@@ -332,11 +335,10 @@ a.foot:hover .mark,
 .back:focus-visible .mark { opacity: 0.85; color: var(--ink); }
 
 .songs h2 {
-  margin: 0 0 0.7rem;
-  font-size: 0.74rem;
+  margin: 0 0 0.9rem;
+  font-size: 0.93rem;
   font-weight: 400;
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
+  letter-spacing: 0.015em;
   color: var(--ink-dim);
 }
 
@@ -520,7 +522,7 @@ a.foot:hover .mark,
     overflow: visible;
     gap: 2rem;
   }
-  .col { align-self: stretch; }
+  .col { align-self: stretch; margin-top: 0; }
   .top { flex-wrap: wrap; }
   .meta { margin-left: 0; text-align: left; width: 100%; }
   .bottom { flex-direction: column; align-items: flex-start; gap: 1.4rem; }
